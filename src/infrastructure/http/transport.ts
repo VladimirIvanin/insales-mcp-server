@@ -305,7 +305,8 @@ export class HttpTransport implements Transport {
 
     const clientName = mcpClientName.getStore();
     const clientHeaders: Record<string, string> = {};
-    if (clientName?.trim() && !/[^ -~]/.test(clientName)) {
+    const invalidClientNameCharacter = /[^ -~]/;
+    if (clientName?.trim() && !invalidClientNameCharacter.test(clientName)) {
       clientHeaders['X-InSales-MCP-Client'] = clientName.trim();
     }
 
