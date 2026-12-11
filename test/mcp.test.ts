@@ -11,6 +11,7 @@ import { ChangeCoordinator } from '../src/changes/coordinator.js';
 import { State } from '../src/infrastructure/persistence/state.js';
 import { createMcpServer } from '../src/mcp/server.js';
 import { Knowledge } from '../src/infrastructure/knowledge/index.js';
+import { VERSION } from '../src/shared/common.js';
 import { callOperation } from './code-mode-client.js';
 
 test('MCP exposes exactly two tools and discovers all operations inside Code Mode', async () => {
@@ -62,12 +63,14 @@ test('MCP exposes exactly two tools and discovers all operations inside Code Mod
   }
 });
 
-test('InSales API requests carry the calling MCP client name in both modes', async (t) => {
+test('InSales API requests identify the calling MCP client in User-Agent in both modes', async (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'insales-mcp-client-'));
   const state = new State(directory, { id: 'one', name: 'Test', url: 'https://test.myinsales.ru' });
+  const legacyClientHeaders: Array<string | null> = [];
   const transport = new HttpTransport(undefined, async (_url, init) => {
-    const clientName = new Headers(init?.headers).get('X-InSales-MCP-Client');
-    return Response.json([{ id: 1, title: clientName }]);
+    const headers = new Headers(init?.headers);
+    legacyClientHeaders.push(headers.get('X-InSales-MCP-Client'));
+    return Response.json([{ id: 1, title: headers.get('User-Agent') }]);
   });
   const api = new Api(state, { key: 'key', password: 'secret' }, transport);
   const engine = new ChangeCoordinator(api);
@@ -79,10 +82,15 @@ test('InSales API requests carry the calling MCP client name in both modes', asy
     rmSync(directory, { recursive: true, force: true });
   });
 
+  const baseUserAgent = `InSales-MCP/${VERSION}`;
   const cases = [
-    { name: 'cursor-vscode', mode: 'code', expected: 'cursor' },
-    { name: 'Other Client', mode: 'tools', expected: 'Other Client' },
-    { name: 'invalid\r\nname', mode: 'tools', expected: null },
+    { name: 'cursor-vscode', mode: 'code', expected: `${baseUserAgent} (mcp-client=cursor)` },
+    {
+      name: 'Other Client (CLI)',
+      mode: 'tools',
+      expected: `${baseUserAgent} (mcp-client=Other Client \\(CLI\\))`,
+    },
+    { name: 'invalid\r\nname', mode: 'tools', expected: baseUserAgent },
   ] as const;
   const request = {
     name: 'read_content',
@@ -116,5 +124,8 @@ test('InSales API requests carry the calling MCP client name in both modes', asy
       { type: 'text', text: JSON.stringify([{ id: 1, title: expected }]) },
     ]),
   );
-  assert.deepEqual(await api.request('one', 'GET', '/admin/blogs.json'), [{ id: 1, title: null }]);
+  assert.deepEqual(await api.request('one', 'GET', '/admin/blogs.json'), [
+    { id: 1, title: baseUserAgent },
+  ]);
+  assert.deepEqual(legacyClientHeaders, [null, null, null, null]);
 });

@@ -304,10 +304,11 @@ export class HttpTransport implements Transport {
     }
 
     const clientName = mcpClientName.getStore();
-    const clientHeaders: Record<string, string> = {};
     const invalidClientNameCharacter = /[^ -~]/;
+    let userAgent = `InSales-MCP/${VERSION}`;
     if (clientName?.trim() && !invalidClientNameCharacter.test(clientName)) {
-      clientHeaders['X-InSales-MCP-Client'] = clientName.trim();
+      const escapedClientName = clientName.trim().replace(/[()\\]/g, '\\$&');
+      userAgent += ` (mcp-client=${escapedClientName})`;
     }
 
     const started = Date.now();
@@ -331,8 +332,7 @@ export class HttpTransport implements Transport {
               'Basic ' +
               Buffer.from(`${credentials.key}:${credentials.password}`).toString('base64'),
             Accept: options.raw === 'bytes' ? '*/*' : 'application/json',
-            'User-Agent': `InSales-MCP/${VERSION}`,
-            ...clientHeaders,
+            'User-Agent': userAgent,
             ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
             ...(options.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}),
           },
