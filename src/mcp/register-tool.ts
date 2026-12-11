@@ -5,6 +5,7 @@ import type {
 } from '@modelcontextprotocol/sdk/server/zod-compat.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { errorResult, isRecord } from '../shared/common.js';
+import { mcpClientName } from '../shared/mcp-client.js';
 import type { ActiveCalls } from '../app/active-calls.js';
 
 type Effect = 'read' | 'draft' | 'write';
@@ -37,8 +38,13 @@ export function createToolRegistrar(server: McpServer, calls?: ActiveCalls) {
         };
       }
     };
-    const callback = (args: ShapeOutput<Shape>) =>
-      calls ? calls.run(() => handle(args)) : handle(args);
+    const callback = (args: ShapeOutput<Shape>) => {
+      const reportedName = server.server.getClientVersion()?.name;
+      const clientName = reportedName === 'cursor-vscode' ? 'cursor' : reportedName;
+      const work = () => mcpClientName.run(clientName, () => handle(args));
+
+      return calls ? calls.run(work) : work();
+    };
     // TypeScript cannot reduce the SDK's conditional callback type for a
     // generic raw shape; the cast is confined to this protocol boundary.
     server.registerTool<ZodRawShapeCompat, Shape>(

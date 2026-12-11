@@ -1,10 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { Headers, Response } from 'undici';
+import { Api, HttpTransport } from '../src/api.js';
+import { ChangeCoordinator } from '../src/changes/coordinator.js';
+import { State } from '../src/infrastructure/persistence/state.js';
 import { createMcpServer } from '../src/mcp/server.js';
 import { Knowledge } from '../src/infrastructure/knowledge/index.js';
-import type { ChangeCoordinator } from '../src/changes/coordinator.js';
+import { callOperation } from './code-mode-client.js';
 
 test('MCP exposes exactly two tools and discovers all operations inside Code Mode', async () => {
   const knowledge = new Knowledge();
@@ -53,4 +60,61 @@ test('MCP exposes exactly two tools and discovers all operations inside Code Mod
     await server.close();
     knowledge.close();
   }
+});
+
+test('InSales API requests carry the calling MCP client name in both modes', async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'insales-mcp-client-'));
+  const state = new State(directory, { id: 'one', name: 'Test', url: 'https://test.myinsales.ru' });
+  const transport = new HttpTransport(undefined, async (_url, init) => {
+    const clientName = new Headers(init?.headers).get('X-InSales-MCP-Client');
+    return Response.json([{ id: 1, title: clientName }]);
+  });
+  const api = new Api(state, { key: 'key', password: 'secret' }, transport);
+  const engine = new ChangeCoordinator(api);
+  const knowledge = new Knowledge();
+  t.after(async () => {
+    await api.close();
+    state.close();
+    knowledge.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  const cases = [
+    { name: 'cursor-vscode', mode: 'code', expected: 'cursor' },
+    { name: 'Other Client', mode: 'tools', expected: 'Other Client' },
+    { name: 'invalid\r\nname', mode: 'tools', expected: null },
+  ] as const;
+  const request = {
+    name: 'read_content',
+    arguments: { store_id: 'one', kind: 'blog', mode: 'list' },
+  };
+
+  const results = await Promise.all(
+    cases.map(async ({ name, mode }) => {
+      const mcpOptions = { mode, fullApi: false, access: 'full', themeId: undefined } as const;
+      const server = createMcpServer({ engine, knowledge, mcpOptions });
+      const client = new Client({ name, version: '1' });
+      const [left, right] = InMemoryTransport.createLinkedPair();
+      try {
+        await server.connect(right);
+        await client.connect(left);
+        if (mode === 'code') {
+          return await callOperation(client, request);
+        }
+
+        return await client.callTool(request);
+      } finally {
+        await client.close();
+        await server.close();
+      }
+    }),
+  );
+
+  assert.deepEqual(
+    results.map((result) => result.content),
+    cases.map(({ expected }) => [
+      { type: 'text', text: JSON.stringify([{ id: 1, title: expected }]) },
+    ]),
+  );
+  assert.deepEqual(await api.request('one', 'GET', '/admin/blogs.json'), [{ id: 1, title: null }]);
 });
