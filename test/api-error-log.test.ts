@@ -263,6 +263,24 @@ test('empty HTTP responses preserve success and error semantics', async () => {
   });
 });
 
+test('InSales requests identify the installed package version', async (t) => {
+  const { version } = JSON.parse(
+    readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
+  );
+  const userAgents: Array<string | null> = [];
+  const http = new HttpTransport(undefined, async (_url, init) => {
+    userAgents.push(new Headers(init?.headers).get('User-Agent'));
+    return new Response(null, { status: 204 });
+  });
+  t.after(() => http.close());
+
+  await http.request(transportStore, transportCredentials, 'GET', transportPath);
+  await http.request(transportStore, transportCredentials, 'PUT', transportPath, {});
+
+  const userAgent = `InSales-MCP/${version}`;
+  assert.deepEqual(userAgents, [userAgent, userAgent]);
+});
+
 test('JSON content type follows presence of a request body', async () => {
   const seen: Array<[string | null, unknown]> = [];
   const http = new HttpTransport(undefined, async (_url, init) => {

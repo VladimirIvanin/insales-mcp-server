@@ -1,7 +1,15 @@
 import { callOperation } from './code-mode-client.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { basename, join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
@@ -368,7 +376,7 @@ test('local images accept a configured root symlink and reject a default root sy
   });
   // common.js derives its default directory from its module URL.
   cpSync(new URL('../src/', import.meta.url), join(directory, 'dist', 'src'), { recursive: true });
-  writeFileSync(join(directory, 'package.json'), '{"type":"module"}');
+  copyFileSync(new URL('../../package.json', import.meta.url), join(directory, 'package.json'));
   const imageModule = pathToFileURL(join(directory, 'dist/src/infrastructure/uploads/image.js'));
   const { localFile, attachment } = (await import(imageModule.href)) as typeof ImageUpload;
   const realRoot = join(directory, 'images');
